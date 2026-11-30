@@ -761,61 +761,69 @@ def run_check(config: dict, single_run: bool = False):
         if needs_save:
             save_config(config)
 
-    # Step 3: Check attendance
-    checker = AttendanceChecker(api, config)
-    results = checker.check_all_courses()
+    # Step 3: Check attendance (paused this week until Monday 2026-12-07 MYT)
+    from datetime import timezone
+    myt_today = (datetime.now(timezone.utc) + timedelta(hours=8)).strftime("%Y-%m-%d")
+    pause_until = config.get("pause_attendance_until", "2026-12-07")
 
-    # Step 4: Report results
-    if not results:
-        log("📭 No open attendance sessions found.")
+    results = []
+    if myt_today < pause_until:
+        log(f"⏸️ Attendance taking is paused for this week (until {pause_until}). Skipping attendance check.")
     else:
-        for r in results:
-            status = r.get("status", "unknown")
-            course = r.get("course", "Unknown")
-            message = r.get("message", "")
+        checker = AttendanceChecker(api, config)
+        results = checker.check_all_courses()
 
-            if status in ("success", "already_marked"):
-                emoji = "✅"
-            elif status in ("needs_password", "needs_qr"):
-                emoji = "⚠️"
-            else:
-                emoji = "❌"
+        # Step 4: Report results
+        if not results:
+            log("📭 No open attendance sessions found.")
+        else:
+            for r in results:
+                status = r.get("status", "unknown")
+                course = r.get("course", "Unknown")
+                message = r.get("message", "")
 
-            log(f"{emoji} {course}: {message}")
+                if status in ("success", "already_marked"):
+                    emoji = "✅"
+                elif status in ("needs_password", "needs_qr"):
+                    emoji = "⚠️"
+                else:
+                    emoji = "❌"
 
-            # Send Telegram notification for actions (deduplicated per session ID)
-            if status != "auth_error":
-                sessid = r.get("sessid")
-                dedup_key = f"sess_{sessid}_{status}" if sessid else None
-                already_notified = False
-                rem_state = {}
-                if dedup_key and os.path.exists(REMINDERS_FILE):
-                    try:
-                        with open(REMINDERS_FILE, "r", encoding="utf-8") as rf:
-                            rem_state = json.load(rf)
-                        if dedup_key in rem_state.get("notified_sessids", []):
-                            already_notified = True
-                    except Exception:
-                        pass
+                log(f"{emoji} {course}: {message}")
 
-                if not already_notified:
-                    tg_token = config.get("telegram_bot_token", "")
-                    tg_chat = config.get("telegram_chat_id", "")
-                    if tg_token and tg_chat:
-                        tg_msg = f"{emoji} <b>{course}</b>\n{message}"
-                        send_telegram(tg_token, tg_chat, tg_msg)
-                    if dedup_key:
+                # Send Telegram notification for actions (deduplicated per session ID)
+                if status != "auth_error":
+                    sessid = r.get("sessid")
+                    dedup_key = f"sess_{sessid}_{status}" if sessid else None
+                    already_notified = False
+                    rem_state = {}
+                    if dedup_key and os.path.exists(REMINDERS_FILE):
                         try:
-                            notified_list = rem_state.get("notified_sessids", [])
-                            notified_list.append(dedup_key)
-                            rem_state["notified_sessids"] = notified_list[-200:]
-                            with open(REMINDERS_FILE, "w", encoding="utf-8") as wf:
-                                json.dump(rem_state, wf, indent=2, ensure_ascii=False)
+                            with open(REMINDERS_FILE, "r", encoding="utf-8") as rf:
+                                rem_state = json.load(rf)
+                            if dedup_key in rem_state.get("notified_sessids", []):
+                                already_notified = True
                         except Exception:
                             pass
 
-            if status == "auth_error":
-                log("⚠️ Web session unavailable. Skipping submission.")
+                    if not already_notified:
+                        tg_token = config.get("telegram_bot_token", "")
+                        tg_chat = config.get("telegram_chat_id", "")
+                        if tg_token and tg_chat:
+                            tg_msg = f"{emoji} <b>{course}</b>\n{message}"
+                            send_telegram(tg_token, tg_chat, tg_msg)
+                        if dedup_key:
+                            try:
+                                notified_list = rem_state.get("notified_sessids", [])
+                                notified_list.append(dedup_key)
+                                rem_state["notified_sessids"] = notified_list[-200:]
+                                with open(REMINDERS_FILE, "w", encoding="utf-8") as wf:
+                                    json.dump(rem_state, wf, indent=2, ensure_ascii=False)
+                            except Exception:
+                                pass
+
+                if status == "auth_error":
+                    log("⚠️ Web session unavailable. Skipping submission.")
 
     # Step 5: Check upcoming assignment deadlines
     try:
