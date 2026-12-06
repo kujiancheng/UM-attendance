@@ -761,13 +761,13 @@ def run_check(config: dict, single_run: bool = False):
         if needs_save:
             save_config(config)
 
-    # Step 3: Check attendance (paused this week until Monday 2026-12-07 MYT)
+    # Step 3: Check attendance
     from datetime import timezone
     myt_today = (datetime.now(timezone.utc) + timedelta(hours=8)).strftime("%Y-%m-%d")
-    pause_until = config.get("pause_attendance_until", "2026-12-07")
+    pause_until = config.get("pause_attendance_until", "")
 
     results = []
-    if myt_today < pause_until:
+    if pause_until and myt_today < pause_until:
         log(f"⏸️ Attendance taking is paused for this week (until {pause_until}). Skipping attendance check.")
     else:
         checker = AttendanceChecker(api, config)
